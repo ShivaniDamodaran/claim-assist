@@ -1,0 +1,289 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Claim Assist - Crop Photo Helper</title>
+<style>
+  :root { --ink:#14231a; --paper:#ffffff; --field:#1f6b3a; --field-dark:#15502b; --sun:#f2b705; --warn:#b3261e; --line:#c9d6cd; }
+  * { box-sizing: border-box; }
+  html, body { margin:0; }
+  body { font-family: "Noto Sans","Noto Sans Kannada","Noto Sans Devanagari","Noto Sans Tamil",system-ui,sans-serif;
+         color:var(--ink); background:var(--paper); font-size:20px; line-height:1.45; max-width:560px; margin:0 auto; padding:16px 16px 40px; }
+  h1 { font-size:1.6rem; margin:8px 0 4px; }
+  p.hint { margin:0 0 16px; color:#33493b; }
+  .screen { display:none; } .screen.on { display:block; }
+  .vbtn { display:flex; align-items:center; gap:14px; width:100%; min-height:84px; margin:12px 0; padding:14px 18px;
+          font:inherit; font-size:1.25rem; font-weight:700; color:#fff; background:var(--field); border:3px solid var(--field-dark);
+          border-radius:14px; text-align:left; cursor:pointer; }
+  .vbtn .ic { font-size:2rem; }
+  .vbtn.alt { background:#fff; color:var(--ink); border-color:var(--ink); }
+  .vbtn.no { background:#fff; color:var(--warn); border-color:var(--warn); }
+  .vbtn.armed { outline:5px solid var(--sun); outline-offset:3px; }
+  .vbtn:focus-visible, select:focus-visible, input:focus-visible { outline:5px solid var(--sun); outline-offset:3px; }
+  .row { display:grid; grid-template-columns:1fr 1fr; gap:12px; }
+  .langs .vbtn { min-height:64px; justify-content:center; text-align:center; font-size:1.1rem; }
+  .langs .vbtn.sel { background:var(--sun); color:var(--ink); border-color:var(--ink); }
+  video, canvas.view, img.shot { width:100%; border-radius:12px; background:#000; border:3px solid var(--ink); }
+  #status { min-height:3.2em; padding:10px 12px; margin:10px 0; border-left:8px solid var(--field); background:#eef5f0; font-weight:600; }
+  #status.bad { border-color:var(--warn); background:#fbeceb; }
+  label { display:block; margin:14px 0 6px; font-weight:700; }
+  select, input { width:100%; min-height:60px; font:inherit; padding:10px; border:3px solid var(--ink); border-radius:10px; background:#fff; }
+  .timer { font-size:2.2rem; font-weight:800; color:var(--field-dark); }
+  .timer.low { color:var(--warn); }
+  .top { display:flex; justify-content:space-between; align-items:center; gap:8px; margin-bottom:6px; }
+  .top button { min-height:48px; font:inherit; font-weight:700; border:3px solid var(--ink); background:#fff; border-radius:10px; padding:4px 14px; }
+  @media (prefers-reduced-motion: no-preference) { .vbtn { transition: transform .1s; } .vbtn:active { transform: scale(.98); } }
+</style>
+</head>
+<body>
+
+<div class="top">
+  <strong>Claim Assist</strong>
+  <button id="voiceToggle" aria-pressed="true">Voice: ON</button>
+</div>
+
+<!-- HOME -->
+<section id="home" class="screen on">
+  <h1 data-t="welcomeTitle"></h1>
+  <p class="hint" data-t="touchHint"></p>
+  <button class="vbtn" data-go="photo" data-say="photo"><span class="ic">📷</span><span data-t="photo"></span></button>
+  <button class="vbtn alt" data-go="claim" data-say="claim"><span class="ic">📄</span><span data-t="claim"></span></button>
+  <button class="vbtn alt" data-go="lang" data-say="lang"><span class="ic">🌐</span><span data-t="lang"></span></button>
+</section>
+
+<!-- LANGUAGE -->
+<section id="lang" class="screen">
+  <h1 data-t="lang"></h1>
+  <div class="langs row" id="langBtns"></div>
+  <button class="vbtn alt" data-go="home" data-say="back"><span class="ic">⬅</span><span data-t="back"></span></button>
+</section>
+
+<!-- PHOTO -->
+<section id="photo" class="screen">
+  <h1 data-t="photo"></h1>
+  <div id="consent">
+    <p class="hint" data-t="consent"></p>
+    <div class="row">
+      <button class="vbtn" id="yesBtn" data-say="yes"><span class="ic">✅</span><span data-t="yes"></span></button>
+      <button class="vbtn no" id="noBtn" data-say="no"><span class="ic">❌</span><span data-t="no"></span></button>
+    </div>
+  </div>
+  <div id="camBox" hidden>
+    <video id="cam" playsinline muted autoplay></video>
+    <div id="status" role="status" aria-live="polite"></div>
+  </div>
+  <div id="resultBox" hidden>
+    <img id="shot" class="shot" alt="Crop photo">
+    <button class="vbtn" id="retry" data-say="retry"><span class="ic">🔁</span><span data-t="retry"></span></button>
+    <button class="vbtn alt" data-go="claim" data-say="claim"><span class="ic">📄</span><span data-t="claim"></span></button>
+  </div>
+  <button class="vbtn alt" id="photoBack" data-go="home" data-say="back"><span class="ic">⬅</span><span data-t="back"></span></button>
+</section>
+
+<!-- CLAIM -->
+<section id="claim" class="screen">
+  <h1 data-t="claim"></h1>
+  <p class="hint" data-t="hoursLeft"></p>
+  <div id="timer" class="timer">--</div>
+  <label for="crop" data-t="crop"></label>
+  <select id="crop"><option>Rice</option><option>Ragi</option><option>Jowar</option><option>Groundnut</option></select>
+  <label for="district" data-t="district"></label>
+  <select id="district"></select>
+  <label for="dmgTime" data-t="dmgTime"></label>
+  <input id="dmgTime" type="datetime-local">
+  <img id="claimShot" class="shot" alt="" hidden style="margin-top:14px">
+  <button class="vbtn" id="saveClaim" data-say="save"><span class="ic">💾</span><span data-t="save"></span></button>
+  <button class="vbtn alt" id="dlPhoto" data-say="download"><span class="ic">⬇</span><span data-t="download"></span></button>
+  <button class="vbtn alt" data-go="home" data-say="back"><span class="ic">⬅</span><span data-t="back"></span></button>
+</section>
+
+<canvas id="work" hidden></canvas>
+
+<script>
+/* ============ 1. TEXT IN EVERY LANGUAGE (edit and check translations with a native speaker) ============ */
+const T = {
+  en:{code:"en-IN",name:"English",welcomeTitle:"Crop Photo Helper",touchHint:"Touch a button once to hear it. Touch again to choose.",
+    photo:"Take crop photo",claim:"My claim",lang:"Language",back:"Back",consent:"May I take a picture of your crop now?",yes:"Yes",no:"No",
+    hold:"Hold the phone steady and point it at the damaged crop.",taking:"Taking pictures. Please hold still.",
+    blurry:"The picture is blurry. Hold the phone with both hands and try again.",dark:"It is too dark. Move to a brighter place.",
+    good:"Good picture. Saved.",retry:"Try again",hoursLeft:"Hours left to report the damage",crop:"Crop",district:"District",dmgTime:"When did the damage happen?",
+    save:"Save claim",download:"Download photo",saved:"Claim saved.",nophoto:"No photo yet. Please take a crop photo first.",nocam:"Camera not available. Please allow camera permission.",
+    voiceOff:"Voice is off.",novoice:"This phone has no voice for this language."},
+  kn:{code:"kn-IN",name:"ಕನ್ನಡ",welcomeTitle:"ಬೆಳೆ ಫೋಟೋ ಸಹಾಯಕ",touchHint:"ಯಾವುದೇ ಬಟನ್ ಒಮ್ಮೆ ಮುಟ್ಟಿದರೆ ಅದು ಹೇಳುತ್ತದೆ. ಆಯ್ಕೆ ಮಾಡಲು ಮತ್ತೊಮ್ಮೆ ಮುಟ್ಟಿ.",
+    photo:"ಬೆಳೆಯ ಫೋಟೋ ತೆಗೆಯಿರಿ",claim:"ನನ್ನ ಕ್ಲೇಮ್",lang:"ಭಾಷೆ",back:"ಹಿಂದೆ",consent:"ನಾನು ಈಗ ನಿಮ್ಮ ಬೆಳೆಯ ಫೋಟೋ ತೆಗೆಯಲೇ?",yes:"ಹೌದು",no:"ಇಲ್ಲ",
+    hold:"ಫೋನನ್ನು ಸ್ಥಿರವಾಗಿ ಹಿಡಿದು ಹಾಳಾದ ಬೆಳೆಯತ್ತ ತೋರಿಸಿ.",taking:"ಫೋಟೋ ತೆಗೆಯಲಾಗುತ್ತಿದೆ. ದಯವಿಟ್ಟು ಅಲುಗಾಡದೆ ಇರಿ.",
+    blurry:"ಫೋಟೋ ಮಸುಕಾಗಿದೆ. ಎರಡೂ ಕೈಗಳಿಂದ ಫೋನ್ ಹಿಡಿದು ಮತ್ತೆ ಪ್ರಯತ್ನಿಸಿ.",dark:"ತುಂಬಾ ಕತ್ತಲೆ ಇದೆ. ಬೆಳಕಿರುವ ಜಾಗಕ್ಕೆ ಹೋಗಿ.",
+    good:"ಒಳ್ಳೆಯ ಫೋಟೋ. ಉಳಿಸಲಾಗಿದೆ.",retry:"ಮತ್ತೆ ಪ್ರಯತ್ನಿಸಿ",hoursLeft:"ಹಾನಿಯನ್ನು ವರದಿ ಮಾಡಲು ಉಳಿದ ಗಂಟೆಗಳು",crop:"ಬೆಳೆ",district:"ಜಿಲ್ಲೆ",dmgTime:"ಹಾನಿ ಯಾವಾಗ ಆಯಿತು?",
+    save:"ಕ್ಲೇಮ್ ಉಳಿಸಿ",download:"ಫೋಟೋ ಡೌನ್‌ಲೋಡ್",saved:"ಕ್ಲೇಮ್ ಉಳಿಸಲಾಗಿದೆ.",nophoto:"ಇನ್ನೂ ಫೋಟೋ ಇಲ್ಲ. ಮೊದಲು ಬೆಳೆಯ ಫೋಟೋ ತೆಗೆಯಿರಿ.",nocam:"ಕ್ಯಾಮೆರಾ ಸಿಗುತ್ತಿಲ್ಲ. ದಯವಿಟ್ಟು ಅನುಮತಿ ನೀಡಿ.",
+    voiceOff:"ಧ್ವನಿ ಆಫ್ ಆಗಿದೆ.",novoice:"ಈ ಫೋನ್‌ನಲ್ಲಿ ಈ ಭಾಷೆಯ ಧ್ವನಿ ಇಲ್ಲ."},
+  hi:{code:"hi-IN",name:"हिन्दी",welcomeTitle:"फसल फोटो सहायक",touchHint:"किसी बटन को एक बार छुएं तो वह बोलेगा। चुनने के लिए दोबारा छुएं।",
+    photo:"फसल की फोटो लें",claim:"मेरा दावा",lang:"भाषा",back:"पीछे",consent:"क्या मैं अभी आपकी फसल की फोटो लूँ?",yes:"हाँ",no:"नहीं",
+    hold:"फोन को स्थिर पकड़ें और खराब फसल की ओर करें।",taking:"फोटो ली जा रही है। कृपया स्थिर रहें।",
+    blurry:"फोटो धुंधली है। फोन को दोनों हाथों से पकड़कर फिर कोशिश करें।",dark:"बहुत अंधेरा है। रोशनी वाली जगह जाएँ।",
+    good:"अच्छी फोटो। सहेज ली गई।",retry:"फिर कोशिश करें",hoursLeft:"नुकसान की रिपोर्ट करने के लिए बचे घंटे",crop:"फसल",district:"जिला",dmgTime:"नुकसान कब हुआ?",
+    save:"दावा सहेजें",download:"फोटो डाउनलोड करें",saved:"दावा सहेज लिया गया।",nophoto:"अभी कोई फोटो नहीं है। पहले फसल की फोटो लें।",nocam:"कैमरा उपलब्ध नहीं है। कृपया अनुमति दें।",
+    voiceOff:"आवाज़ बंद है।",novoice:"इस फोन में इस भाषा की आवाज़ नहीं है।"},
+  ta:{code:"ta-IN",name:"தமிழ்",welcomeTitle:"பயிர் புகைப்பட உதவியாளர்",touchHint:"எந்த பொத்தானையும் ஒருமுறை தொட்டால் அது சொல்லும். தேர்ந்தெடுக்க மீண்டும் தொடுங்கள்.",
+    photo:"பயிர் புகைப்படம் எடுக்கவும்",claim:"என் கோரிக்கை",lang:"மொழி",back:"பின்",consent:"இப்போது உங்கள் பயிரின் புகைப்படம் எடுக்கலாமா?",yes:"ஆம்",no:"இல்லை",
+    hold:"போனை அசையாமல் பிடித்து சேதமடைந்த பயிரை நோக்கிக் காட்டுங்கள்.",taking:"புகைப்படம் எடுக்கப்படுகிறது. அசையாமல் இருங்கள்.",
+    blurry:"புகைப்படம் மங்கலாக உள்ளது. இரு கைகளாலும் போனைப் பிடித்து மீண்டும் முயற்சிக்கவும்.",dark:"மிகவும் இருட்டாக உள்ளது. வெளிச்சமான இடத்திற்குச் செல்லுங்கள்.",
+    good:"நல்ல புகைப்படம். சேமிக்கப்பட்டது.",retry:"மீண்டும் முயற்சிக்கவும்",hoursLeft:"சேதத்தைப் புகார் செய்ய மீதமுள்ள மணி நேரம்",crop:"பயிர்",district:"மாவட்டம்",dmgTime:"சேதம் எப்போது ஏற்பட்டது?",
+    save:"கோரிக்கையைச் சேமி",download:"புகைப்படம் பதிவிறக்கம்",saved:"கோரிக்கை சேமிக்கப்பட்டது.",nophoto:"இன்னும் புகைப்படம் இல்லை. முதலில் பயிர் புகைப்படம் எடுக்கவும்.",nocam:"கேமரா கிடைக்கவில்லை. அனுமதி வழங்கவும்.",
+    voiceOff:"குரல் அணைக்கப்பட்டுள்ளது.",novoice:"இந்த போனில் இந்த மொழிக்கான குரல் இல்லை."}
+};
+const DISTRICTS = ["Belagavi","Bagalkot","Kalaburagi","Raichur","Chikkamagaluru","Kodagu","Mandya","Chitradurga","Tumakuru","Dakshina Kannada"];
+
+/* ============ 2. VOICE (speech + touch-to-hear) ============ */
+let lang = "kn", voiceOn = true, armed = null, armTimer = null;
+const $ = id => document.getElementById(id);
+const t = k => (T[lang][k] ?? T.en[k] ?? k);
+
+function speak(text) {
+  if (!voiceOn || !("speechSynthesis" in window)) return;
+  speechSynthesis.cancel();
+  const u = new SpeechSynthesisUtterance(text);
+  u.lang = T[lang].code;
+  const v = speechSynthesis.getVoices().find(v => v.lang.replace("_","-").startsWith(T[lang].code.slice(0,2)));
+  if (v) u.voice = v; else if (!speak.warned) { speak.warned = true; setStatus(t("novoice"), true); }
+  speechSynthesis.speak(u);
+}
+function say(key) { speak(t(key)); }
+
+/* first touch reads the button, second touch on the same button activates it */
+function guarded(btn, action) {
+  btn.addEventListener("click", () => {
+    if (voiceOn && armed !== btn) {
+      document.querySelectorAll(".armed").forEach(b => b.classList.remove("armed"));
+      armed = btn; btn.classList.add("armed");
+      say(btn.dataset.say);
+      clearTimeout(armTimer); armTimer = setTimeout(() => { armed = null; btn.classList.remove("armed"); }, 8000);
+      return;
+    }
+    armed = null; btn.classList.remove("armed");
+    action();
+  });
+}
+
+/* ============ 3. SCREENS AND LANGUAGE ============ */
+function show(id) {
+  document.querySelectorAll(".screen").forEach(s => s.classList.toggle("on", s.id === id));
+  if (id === "photo") startPhoto(); else stopCam();
+  if (id === "claim") loadClaim();
+  window.scrollTo(0,0);
+}
+function render() {
+  document.documentElement.lang = lang;
+  document.querySelectorAll("[data-t]").forEach(e => e.textContent = t(e.dataset.t));
+  $("voiceToggle").textContent = "Voice: " + (voiceOn ? "ON" : "OFF");
+  document.querySelectorAll("#langBtns .vbtn").forEach(b => b.classList.toggle("sel", b.dataset.lang === lang));
+}
+function setStatus(msg, bad) { const s = $("status"); s.textContent = msg; s.classList.toggle("bad", !!bad); }
+
+Object.keys(T).forEach(code => {
+  const b = document.createElement("button");
+  b.className = "vbtn alt"; b.dataset.lang = code; b.textContent = T[code].name;
+  b.addEventListener("click", () => { lang = code; render(); speak(t("welcomeTitle") + ". " + t("touchHint")); });
+  $("langBtns").appendChild(b);
+});
+DISTRICTS.forEach(d => { const o = document.createElement("option"); o.textContent = d; $("district").appendChild(o); });
+
+document.querySelectorAll("[data-go]").forEach(b => guarded(b, () => show(b.dataset.go)));
+$("voiceToggle").addEventListener("click", () => {
+  if (voiceOn) { speak(t("voiceOff")); voiceOn = false; } else { voiceOn = true; speak(t("welcomeTitle")); }
+  $("voiceToggle").setAttribute("aria-pressed", voiceOn); render();
+});
+
+/* ============ 4. CAMERA COACH: consent, burst capture, blur + darkness check ============ */
+let stream = null;
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+
+function startPhoto() {
+  $("consent").hidden = false; $("camBox").hidden = true; $("resultBox").hidden = true;
+  setTimeout(() => say("consent"), 300);
+}
+function stopCam() { if (stream) { stream.getTracks().forEach(tr => tr.stop()); stream = null; } }
+
+/* sharpness = variance of the Laplacian on a small grey copy; brightness = mean grey level */
+function measure(videoEl) {
+  const w = 160, h = Math.round(160 * videoEl.videoHeight / videoEl.videoWidth);
+  const c = $("work"); c.width = w; c.height = h;
+  const x = c.getContext("2d", { willReadFrequently: true });
+  x.drawImage(videoEl, 0, 0, w, h);
+  const d = x.getImageData(0, 0, w, h).data, g = new Float32Array(w * h);
+  let sum = 0;
+  for (let i = 0; i < w * h; i++) { g[i] = 0.299*d[i*4] + 0.587*d[i*4+1] + 0.114*d[i*4+2]; sum += g[i]; }
+  let m = 0, m2 = 0, n = 0;
+  for (let y = 1; y < h-1; y++) for (let xx = 1; xx < w-1; xx++) {
+    const i = y*w + xx, l = g[i-1] + g[i+1] + g[i-w] + g[i+w] - 4*g[i];
+    m += l; m2 += l*l; n++;
+  }
+  return { sharp: m2/n - (m/n)*(m/n), bright: sum / (w*h) };
+}
+function grabFull(videoEl) {
+  const c = document.createElement("canvas"); c.width = videoEl.videoWidth; c.height = videoEl.videoHeight;
+  c.getContext("2d").drawImage(videoEl, 0, 0); return c.toDataURL("image/jpeg", 0.9);
+}
+
+async function capture() {
+  $("consent").hidden = true; $("camBox").hidden = false; $("resultBox").hidden = true;
+  try {
+    stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: "environment" }, audio: false });
+  } catch (e) { setStatus(t("nocam"), true); say("nocam"); return; }
+  const v = $("cam"); v.srcObject = stream; await v.play();
+  setStatus(t("hold")); say("hold"); await sleep(3500);
+  setStatus(t("taking")); say("taking");
+  /* burst: 12 frames over about 1.5 s, keep the sharpest, so a shaky hand still gives one good frame */
+  let best = null;
+  for (let i = 0; i < 12; i++) {
+    const m = measure(v);
+    if (!best || m.sharp > best.sharp) best = { ...m, img: grabFull(v) };
+    await sleep(125);
+  }
+  stopCam(); $("camBox").hidden = true;
+  const SHARP_MIN = 60, BRIGHT_MIN = 55;   /* tune these two numbers on your own phone */
+  if (best.bright < BRIGHT_MIN) return fail("dark");
+  if (best.sharp < SHARP_MIN) return fail("blurry");
+  localStorage.setItem("photo", best.img);
+  $("shot").src = best.img; $("shot").hidden = false; $("resultBox").hidden = false; say("good");
+}
+function fail(key) { $("resultBox").hidden = false; $("shot").hidden = true; say(key); alert(t(key)); }
+
+guarded($("yesBtn"), capture);
+guarded($("noBtn"), () => show("home"));
+guarded($("retry"), startPhoto);
+
+/* ============ 5. CLAIM: 72-hour countdown, saved on this phone (Supabase comes later) ============ */
+let tick = null;
+function loadClaim() {
+  const photo = localStorage.getItem("photo");
+  if (photo) { $("claimShot").src = photo; $("claimShot").hidden = false; }
+  const saved = JSON.parse(localStorage.getItem("claimData") || "null");
+  if (saved) { $("crop").value = saved.crop; $("district").value = saved.district; $("dmgTime").value = saved.dmgTime; }
+  else { const n = new Date(); n.setMinutes(n.getMinutes() - n.getTimezoneOffset()); $("dmgTime").value = n.toISOString().slice(0,16); }
+  clearInterval(tick); tick = setInterval(updateTimer, 1000); updateTimer();
+}
+function updateTimer() {
+  const start = new Date($("dmgTime").value).getTime();
+  if (!start) { $("timer").textContent = "--"; return; }
+  const left = start + 72*3600*1000 - Date.now(), el = $("timer");
+  const h = Math.max(0, Math.floor(left/3600000)), mn = Math.max(0, Math.floor(left%3600000/60000));
+  el.textContent = left > 0 ? `${h} h ${mn} min` : "0 h";
+  el.classList.toggle("low", left < 12*3600*1000);
+}
+$("dmgTime").addEventListener("input", updateTimer);
+guarded($("saveClaim"), () => {
+  if (!localStorage.getItem("photo")) { say("nophoto"); alert(t("nophoto")); return; }
+  localStorage.setItem("claimData", JSON.stringify({ crop:$("crop").value, district:$("district").value, dmgTime:$("dmgTime").value }));
+  say("saved"); alert(t("saved"));
+});
+guarded($("dlPhoto"), () => {
+  const p = localStorage.getItem("photo"); if (!p) { say("nophoto"); return; }
+  const a = document.createElement("a"); a.href = p; a.download = "crop-photo.jpg"; a.click();
+});
+
+speechSynthesis && (speechSynthesis.onvoiceschanged = () => {});
+render();
+</script>
+</body>
+</html>
