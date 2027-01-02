@@ -34,6 +34,12 @@
   .top { display:flex; justify-content:space-between; align-items:center; gap:8px; margin-bottom:6px; }
   .top button { min-height:48px; font:inherit; font-weight:700; border:3px solid var(--ink); background:#fff; border-radius:10px; padding:4px 14px; }
   @media (prefers-reduced-motion: no-preference) { .vbtn { transition: transform .1s; } .vbtn:active { transform: scale(.98); } }
+.card { padding:14px 16px; margin:12px 0; border:3px solid var(--ink); border-radius:12px; background:#fff; }
+.card h2 { margin:0 0 6px; font-size:1.3rem; }
+.small { font-size:.85rem; color:#33493b; }
+.tier-High { border-color:#b3261e; background:#fbeceb; }
+.tier-Medium { border-color:#a66a00; background:#fff4dc; }
+.tier-Low { border-color:#1f6b3a; background:#eaf5ee; }
 </style>
 </head>
 <body>
@@ -49,6 +55,8 @@
   <p class="hint" data-t="touchHint"></p>
   <button class="vbtn" data-go="photo" data-say="photo"><span class="ic">📷</span><span data-t="photo"></span></button>
   <button class="vbtn alt" data-go="claim" data-say="claim"><span class="ic">📄</span><span data-t="claim"></span></button>
+  <button class="vbtn alt" data-go="risk" data-say="risk"><span class="ic">📊</span><span data-t="risk"></span></button>
+<button class="vbtn alt" data-go="compare" data-say="compare"><span class="ic">⚖️</span><span data-t="compare"></span></button>
   <button class="vbtn alt" data-go="lang" data-say="lang"><span class="ic">🌐</span><span data-t="lang"></span></button>
 </section>
 
@@ -98,7 +106,21 @@
   <button class="vbtn alt" id="dlPhoto" data-say="download"><span class="ic">⬇</span><span data-t="download"></span></button>
   <button class="vbtn alt" data-go="home" data-say="back"><span class="ic">⬅</span><span data-t="back"></span></button>
 </section>
+<section id="risk" class="screen">
+  <h1 data-t="risk"></h1>
+  <label for="riskDistrict" data-t="chooseDistrict"></label>
+  <select id="riskDistrict"></select>
+  <div id="riskResult" class="card"></div>
+  <button class="vbtn alt" data-go="home" data-say="back"><span class="ic">⬅</span><span data-t="back"></span></button>
+</section>
 
+<section id="compare" class="screen">
+  <h1 data-t="compare"></h1>
+  <label for="distA">Farmer A</label><select id="distA"></select>
+  <label for="distB">Farmer B</label><select id="distB"></select>
+  <div id="cmpResult"></div>
+  <button class="vbtn alt" data-go="home" data-say="back"><span class="ic">⬅</span><span data-t="back"></span></button>
+</section>
 <canvas id="work" hidden></canvas>
 <script src="https://cdn.jsdelivr.net/npm/@tensorflow/tfjs@1.3.1/dist/tf.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/@teachablemachine/image@0.8/dist/teachablemachine-image.min.js"></script>
@@ -136,7 +158,38 @@ const T = {
     voiceOff:"குரல் அணைக்கப்பட்டுள்ளது.",novoice:"இந்த போனில் இந்த மொழிக்கான குரல் இல்லை."}
 };
 const DISTRICTS = ["Belagavi","Bagalkot","Kalaburagi","Raichur","Chikkamagaluru","Kodagu","Mandya","Chitradurga","Tumakuru","Dakshina Kannada"];
+/* Results of our Orange K-Means analysis (districts grouped by rainfall departure and variability) */
+const RISK = {"Mandya":"High","Chitradurga":"High","Tumakuru":"High",
+  "Belagavi":"Medium","Bagalkot":"Medium","Chikkamagaluru":"Medium",
+  "Kalaburagi":"Low","Raichur":"Low","Kodagu":"Low","Dakshina Kannada":"Low"};
 
+const X = {
+ en:{risk:"Check my risk",compare:"Compare two farmers",chooseDistrict:"Choose your district",tierHigh:"High risk",tierMedium:"Medium risk",tierLow:"Low risk",
+  msgHigh:"Rainfall here changes a lot from normal. Farmers here may need more support and a premium that matches the higher risk.",
+  msgMedium:"Rainfall here changes somewhat from normal. The risk is moderate.",
+  msgLow:"Rainfall here stays close to normal. The risk is lower, so a lower premium can be fair.",
+  farmerA:"Farmer A",farmerB:"Farmer B",note:"Based on a student analysis of 31 records. Not an official premium.",
+  sameRisk:"Both districts have the same risk level.",diffRisk:"The risk is different, so one premium for everyone is not fair.",cropFromPhoto:"Crop from your photo: "},
+ kn:{risk:"ನನ್ನ ಅಪಾಯ ಪರಿಶೀಲಿಸಿ",compare:"ಇಬ್ಬರು ರೈತರನ್ನು ಹೋಲಿಸಿ",chooseDistrict:"ನಿಮ್ಮ ಜಿಲ್ಲೆ ಆಯ್ಕೆಮಾಡಿ",tierHigh:"ಹೆಚ್ಚಿನ ಅಪಾಯ",tierMedium:"ಮಧ್ಯಮ ಅಪಾಯ",tierLow:"ಕಡಿಮೆ ಅಪಾಯ",
+  msgHigh:"ಇಲ್ಲಿ ಮಳೆ ಸಾಮಾನ್ಯಕ್ಕಿಂತ ತುಂಬಾ ಬದಲಾಗುತ್ತದೆ. ಇಲ್ಲಿನ ರೈತರಿಗೆ ಹೆಚ್ಚಿನ ಬೆಂಬಲ ಮತ್ತು ಅಪಾಯಕ್ಕೆ ತಕ್ಕ ಪ್ರೀಮಿಯಂ ಬೇಕಾಗಬಹುದು.",
+  msgMedium:"ಇಲ್ಲಿ ಮಳೆ ಸಾಮಾನ್ಯಕ್ಕಿಂತ ಸ್ವಲ್ಪ ಬದಲಾಗುತ್ತದೆ. ಅಪಾಯ ಮಧ್ಯಮ.",
+  msgLow:"ಇಲ್ಲಿ ಮಳೆ ಸಾಮಾನ್ಯಕ್ಕೆ ಹತ್ತಿರವಾಗಿರುತ್ತದೆ. ಅಪಾಯ ಕಡಿಮೆ, ಆದ್ದರಿಂದ ಕಡಿಮೆ ಪ್ರೀಮಿಯಂ ನ್ಯಾಯವಾಗಿರಬಹುದು.",
+  farmerA:"ರೈತ A",farmerB:"ರೈತ B",note:"31 ದಾಖಲೆಗಳ ವಿದ್ಯಾರ್ಥಿ ವಿಶ್ಲೇಷಣೆ ಆಧಾರಿತ. ಅಧಿಕೃತ ಪ್ರೀಮಿಯಂ ಅಲ್ಲ.",
+  sameRisk:"ಎರಡೂ ಜಿಲ್ಲೆಗಳ ಅಪಾಯ ಒಂದೇ ಮಟ್ಟದಲ್ಲಿದೆ.",diffRisk:"ಅಪಾಯ ಬೇರೆ ಬೇರೆ, ಆದ್ದರಿಂದ ಎಲ್ಲರಿಗೂ ಒಂದೇ ಪ್ರೀಮಿಯಂ ನ್ಯಾಯವಲ್ಲ.",cropFromPhoto:"ನಿಮ್ಮ ಫೋಟೋದಿಂದ ಗುರುತಿಸಿದ ಬೆಳೆ: "},
+ hi:{risk:"मेरा जोखिम देखें",compare:"दो किसानों की तुलना",chooseDistrict:"अपना जिला चुनें",tierHigh:"ज्यादा जोखिम",tierMedium:"मध्यम जोखिम",tierLow:"कम जोखिम",
+  msgHigh:"यहाँ बारिश सामान्य से बहुत बदलती है। यहाँ के किसानों को ज्यादा सहयोग और जोखिम के अनुसार प्रीमियम की जरूरत हो सकती है।",
+  msgMedium:"यहाँ बारिश सामान्य से कुछ बदलती है। जोखिम मध्यम है।",
+  msgLow:"यहाँ बारिश सामान्य के करीब रहती है। जोखिम कम है, इसलिए कम प्रीमियम उचित हो सकता है।",
+  farmerA:"किसान A",farmerB:"किसान B",note:"31 रिकॉर्ड के छात्र विश्लेषण पर आधारित। यह आधिकारिक प्रीमियम नहीं है।",
+  sameRisk:"दोनों जिलों का जोखिम स्तर समान है।",diffRisk:"जोखिम अलग है, इसलिए सबके लिए एक ही प्रीमियम उचित नहीं है।",cropFromPhoto:"आपकी फोटो से पहचानी गई फसल: "},
+ ta:{risk:"என் ஆபத்தைப் பார்க்க",compare:"இரு விவசாயிகளை ஒப்பிடு",chooseDistrict:"உங்கள் மாவட்டத்தைத் தேர்ந்தெடுங்கள்",tierHigh:"அதிக ஆபத்து",tierMedium:"நடுத்தர ஆபத்து",tierLow:"குறைந்த ஆபத்து",
+  msgHigh:"இங்கு மழை இயல்பை விட அதிகமாக மாறுகிறது. இங்குள்ள விவசாயிகளுக்கு கூடுதல் ஆதரவும் ஆபத்துக்கேற்ற பிரீமியமும் தேவைப்படலாம்.",
+  msgMedium:"இங்கு மழை இயல்பை விட சற்று மாறுகிறது. ஆபத்து நடுத்தரம்.",
+  msgLow:"இங்கு மழை இயல்புக்கு அருகில் இருக்கிறது. ஆபத்து குறைவு, எனவே குறைந்த பிரீமியம் நியாயமாக இருக்கலாம்.",
+  farmerA:"விவசாயி A",farmerB:"விவசாயி B",note:"31 பதிவுகளின் மாணவர் பகுப்பாய்வை அடிப்படையாகக் கொண்டது. அதிகாரப்பூர்வ பிரீமியம் அல்ல.",
+  sameRisk:"இரு மாவட்டங்களின் ஆபத்தும் ஒரே அளவில் உள்ளது.",diffRisk:"ஆபத்து வேறுபடுகிறது, எனவே அனைவருக்கும் ஒரே பிரீமியம் நியாயமல்ல.",cropFromPhoto:"உங்கள் புகைப்படத்திலிருந்து அடையாளம் காணப்பட்ட பயிர்: "}
+};
+Object.keys(X).forEach(k => Object.assign(T[k], X[k]));
 /* ============ 2. VOICE (speech + touch-to-hear) ============ */
 let lang = "kn", voiceOn = true, armed = null, armTimer = null;
 const $ = id => document.getElementById(id);
@@ -173,6 +226,8 @@ function show(id) {
   document.querySelectorAll(".screen").forEach(s => s.classList.toggle("on", s.id === id));
   if (id === "photo") startPhoto(); else stopCam();
   if (id === "claim") loadClaim();
+  if (id === "risk") showRisk();
+if (id === "compare") showCompare();
   window.scrollTo(0,0);
 }
 function render() {
@@ -311,9 +366,38 @@ guarded($("dlPhoto"), () => {
   const p = localStorage.getItem("photo"); if (!p) { say("nophoto"); return; }
   const a = document.createElement("a"); a.href = p; a.download = "crop-photo.jpg"; a.click();
 });
+/* ===== RISK PAGES ===== */
+function fillSel(sel, def) {
+  if (!sel.options.length) DISTRICTS.forEach(d => { const o = document.createElement("option"); o.textContent = d; sel.appendChild(o); });
+  if (def) sel.value = def;
+}
+const tierOf = d => { const k = RISK[d]; return { k, name: t("tier" + k), msg: t("msg" + k) }; };
 
+function showRisk(talk = true) {
+  const d = $("riskDistrict").value, r = tierOf(d);
+  const crop = localStorage.getItem("detectedCrop");
+  $("riskResult").className = "card tier-" + r.k;
+  $("riskResult").innerHTML = `<h2>${d}: ${r.name}</h2><p>${r.msg}</p>` +
+    (crop ? `<p>${t("cropFromPhoto")}<b>${crop}</b></p>` : "") + `<p class="small">${t("note")}</p>`;
+  if (talk) speak(`${d}. ${r.name}. ${r.msg}`);
+}
+function showCompare(talk = true) {
+  const a = $("distA").value, b = $("distB").value, ra = tierOf(a), rb = tierOf(b);
+  const verdict = ra.k === rb.k ? t("sameRisk") : t("diffRisk");
+  $("cmpResult").innerHTML =
+    `<div class="card tier-${ra.k}"><h2>${t("farmerA")}: ${a}</h2><p><b>${ra.name}</b></p></div>` +
+    `<div class="card tier-${rb.k}"><h2>${t("farmerB")}: ${b}</h2><p><b>${rb.name}</b></p></div>` +
+    `<p><b>${verdict}</b></p><p class="small">${t("note")}</p>`;
+  if (talk) speak(`${t("farmerA")}, ${a}, ${ra.name}. ${t("farmerB")}, ${b}, ${rb.name}. ${verdict}`);
+}
+fillSel($("riskDistrict"), "Mandya"); fillSel($("distA"), "Mandya"); fillSel($("distB"), "Kodagu");
+$("riskDistrict").addEventListener("change", () => showRisk());
+$("distA").addEventListener("change", () => showCompare());
+$("distB").addEventListener("change", () => showCompare());
 speechSynthesis && (speechSynthesis.onvoiceschanged = () => {});
 render();
+if ($("risk").classList.contains("on")) showRisk(false);
+if ($("compare").classList.contains("on")) showCompare(false);
 </script>
 </body>
 </html>
